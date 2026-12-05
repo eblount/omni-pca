@@ -10,14 +10,12 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from homeassistant.components.button import ButtonEntity
-from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
-
-from omni_pca.commands import CommandFailedError
 
 from .const import DOMAIN
 from .coordinator import OmniDataUpdateCoordinator
 from .helpers import prettify_name
+from .panel_command import run_panel_command
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
@@ -56,7 +54,9 @@ class OmniPanelButton(
         self._attr_device_info = coordinator.device_info
 
     async def async_press(self) -> None:
-        try:
-            await self.coordinator.client.execute_button(self._index)
-        except CommandFailedError as err:
-            raise HomeAssistantError(f"Panel rejected button: {err}") from err
+        # No retry: a button runs a panel macro, and a lost reply does not
+        # mean the macro did not run.
+        client = self.coordinator.client
+        await run_panel_command(
+            lambda: client.execute_button(self._index), "button", retry=False
+        )

@@ -14,10 +14,7 @@ from homeassistant.components.light import (
     ColorMode,
     LightEntity,
 )
-from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
-
-from omni_pca.commands import CommandFailedError
 
 from .const import DOMAIN
 from .coordinator import OmniDataUpdateCoordinator
@@ -26,6 +23,7 @@ from .helpers import (
     omni_state_to_ha_brightness,
     prettify_name,
 )
+from .panel_command import run_panel_command
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
@@ -97,19 +95,24 @@ class OmniUnitLight(CoordinatorEntity[OmniDataUpdateCoordinator], LightEntity):
         }
 
     async def async_turn_on(self, **kwargs: Any) -> None:
-        try:
-            if ATTR_BRIGHTNESS in kwargs:
-                percent = ha_brightness_to_omni_percent(int(kwargs[ATTR_BRIGHTNESS]))
-                await self.coordinator.client.set_unit_level(self._index, percent)
-            else:
-                await self.coordinator.client.turn_unit_on(self._index)
-        except CommandFailedError as err:
-            raise HomeAssistantError(f"Panel rejected command: {err}") from err
+        client = self.coordinator.client
+        if ATTR_BRIGHTNESS in kwargs:
+            percent = ha_brightness_to_omni_percent(int(kwargs[ATTR_BRIGHTNESS]))
+            await run_panel_command(
+                lambda: client.set_unit_level(self._index, percent),
+                f"unit {self._index} level",
+            )
+        else:
+            await run_panel_command(
+                lambda: client.turn_unit_on(self._index),
+                f"unit {self._index} on",
+            )
         await self.coordinator.async_request_refresh()
 
     async def async_turn_off(self, **kwargs: Any) -> None:
-        try:
-            await self.coordinator.client.turn_unit_off(self._index)
-        except CommandFailedError as err:
-            raise HomeAssistantError(f"Panel rejected command: {err}") from err
+        client = self.coordinator.client
+        await run_panel_command(
+            lambda: client.turn_unit_off(self._index),
+            f"unit {self._index} off",
+        )
         await self.coordinator.async_request_refresh()

@@ -20,7 +20,6 @@ from homeassistant.components.alarm_control_panel import (
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from omni_pca.commands import CommandFailedError
 from omni_pca.models import SecurityMode
 
 from .const import DOMAIN
@@ -30,6 +29,7 @@ from .helpers import (
     prettify_name,
     security_mode_to_alarm_state,
 )
+from .panel_command import run_panel_command
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
@@ -129,12 +129,16 @@ class OmniAreaAlarmPanel(
         if code is None or not code.isdigit():
             raise HomeAssistantError("A numeric user code is required")
         mode_value = ARM_SERVICE_TO_SECURITY_MODE[mode_name]
-        try:
-            await self.coordinator.client.execute_security_command(
+        # No retry for security commands: if only the reply was lost, a
+        # second arm or disarm could be rejected or logged twice.
+        client = self.coordinator.client
+        await run_panel_command(
+            lambda: client.execute_security_command(
                 area=self._index, mode=SecurityMode(mode_value), code=int(code)
-            )
-        except CommandFailedError as err:
-            raise HomeAssistantError(f"Panel rejected command: {err}") from err
+            ),
+            "command",
+            retry=False,
+        )
         await self.coordinator.async_request_refresh()
 
     async def async_alarm_disarm(self, code: str | None = None) -> None:

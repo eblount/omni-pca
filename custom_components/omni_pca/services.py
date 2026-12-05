@@ -15,13 +15,14 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import voluptuous as vol
-from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 
-from omni_pca.commands import Command, CommandFailedError
+from omni_pca.commands import Command
 
 from .const import DOMAIN, LOGGER
 from .coordinator import OmniDataUpdateCoordinator
+from .panel_command import run_panel_command
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant, ServiceCall
@@ -92,11 +93,10 @@ def _coordinator_for(
     return coordinators[entry_id]
 
 
-async def _wrap(coro_factory) -> None:  # type: ignore[no-untyped-def]
-    try:
-        await coro_factory()
-    except CommandFailedError as err:
-        raise HomeAssistantError(f"Panel rejected command: {err}") from err
+async def _wrap(coro_factory, *, retry: bool = False) -> None:  # type: ignore[no-untyped-def]
+    # Retry only commands that are safe to repeat; programs, messages,
+    # acknowledgements and raw commands are sent once.
+    await run_panel_command(coro_factory, retry=retry)
 
 
 async def async_setup_services(hass: HomeAssistant) -> None:
@@ -108,12 +108,12 @@ async def async_setup_services(hass: HomeAssistant) -> None:
     async def _bypass_zone(call: ServiceCall) -> None:
         coord = _coordinator_for(hass, call)
         idx = int(call.data[ATTR_ZONE_INDEX])
-        await _wrap(lambda: coord.client.bypass_zone(idx))
+        await _wrap(lambda: coord.client.bypass_zone(idx), retry=True)
 
     async def _restore_zone(call: ServiceCall) -> None:
         coord = _coordinator_for(hass, call)
         idx = int(call.data[ATTR_ZONE_INDEX])
-        await _wrap(lambda: coord.client.restore_zone(idx))
+        await _wrap(lambda: coord.client.restore_zone(idx), retry=True)
 
     async def _execute_program(call: ServiceCall) -> None:
         coord = _coordinator_for(hass, call)

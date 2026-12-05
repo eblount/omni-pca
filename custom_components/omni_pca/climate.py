@@ -22,7 +22,6 @@ from homeassistant.const import UnitOfTemperature
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from omni_pca.commands import CommandFailedError
 from omni_pca.models import (
     FanMode as OmniFanMode,
 )
@@ -45,6 +44,7 @@ from .helpers import (
     omni_hvac_to_ha,
     prettify_name,
 )
+from .panel_command import run_panel_command
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
@@ -205,10 +205,7 @@ class OmniThermostatClimate(
     # ---- setters ---------------------------------------------------------
 
     async def _set(self, coro_factory) -> None:  # type: ignore[no-untyped-def]
-        try:
-            await coro_factory()
-        except CommandFailedError as err:
-            raise HomeAssistantError(f"Panel rejected command: {err}") from err
+        await run_panel_command(coro_factory)
         await self.coordinator.async_request_refresh()
 
     async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:

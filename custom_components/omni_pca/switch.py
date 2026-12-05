@@ -11,16 +11,16 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.switch import SwitchEntity
-from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from omni_pca.commands import Command, CommandFailedError
+from omni_pca.commands import Command
 
 from .const import DOMAIN
 from .coordinator import OmniDataUpdateCoordinator
 from .helpers import is_binary_zone_type, prettify_name
+from .panel_command import run_panel_command
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
@@ -76,17 +76,17 @@ class OmniZoneBypassSwitch(CoordinatorEntity[OmniDataUpdateCoordinator], SwitchE
         return status.is_bypassed
 
     async def async_turn_on(self, **kwargs: Any) -> None:
-        try:
-            await self.coordinator.client.bypass_zone(self._index)
-        except CommandFailedError as err:
-            raise HomeAssistantError(f"Panel rejected bypass: {err}") from err
+        client = self.coordinator.client
+        await run_panel_command(
+            lambda: client.bypass_zone(self._index), "bypass"
+        )
         await self.coordinator.async_request_refresh()
 
     async def async_turn_off(self, **kwargs: Any) -> None:
-        try:
-            await self.coordinator.client.restore_zone(self._index)
-        except CommandFailedError as err:
-            raise HomeAssistantError(f"Panel rejected restore: {err}") from err
+        client = self.coordinator.client
+        await run_panel_command(
+            lambda: client.restore_zone(self._index), "restore"
+        )
         await self.coordinator.async_request_refresh()
 
 
@@ -130,13 +130,10 @@ class OmniConsoleBeeperSwitch(
         # Command 102 is enuUnitCommand.ConsoleBeep: parameter1 enables
         # (1) or disables (0) the beeper, parameter2 picks the console
         # with 0 meaning all of them.
-        try:
-            await self.coordinator.client.execute_command(
-                Command.CONSOLE_BEEP, int(enabled), 0
-            )
-        except CommandFailedError as err:
-            raise HomeAssistantError(
-                f"Panel rejected console beeper change: {err}"
-            ) from err
+        client = self.coordinator.client
+        await run_panel_command(
+            lambda: client.execute_command(Command.CONSOLE_BEEP, int(enabled), 0),
+            "console beeper change",
+        )
         self._attr_is_on = enabled
         self.async_write_ha_state()
